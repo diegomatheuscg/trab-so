@@ -63,7 +63,8 @@ void redraw_line()
 static void load_idle()
 {
 	try {
-		auto buffer = Lib::load_from_disk_to_16bit_buffer("idle.bin");
+		uint32_t Lib::get_file_size_words(const std::string_view fname);
+		std::vector<uint16_t> buffer = Lib::load_from_disk_to_16bit_buffer("idle.bin");
 		for (uint32_t i = 0; i < buffer.size(); i++)
 			global_cpu->pmem_write(i, buffer[i]);
 	}
