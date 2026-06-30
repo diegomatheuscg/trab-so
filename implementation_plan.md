@@ -80,3 +80,56 @@ A verificação do nosso progresso consistirá em:
 1. Compilar o projeto a cada etapa usando o `Makefile` disponibilizado na raiz do projeto (`make`). Todo o código seguirá estrita sintaxe C.
 2. Interações no terminal com verificação de ponteiros e loops da string.
 3. Simulação de erros de memória e Page Faults forçados para verificar o Demand Paging.
+
+---
+
+---
+
+# Plano de Refatoração e Simplificação (Fase Atual)
+
+## User Review Required
+> [!IMPORTANT]
+> Avalie a separação de arquivos proposta abaixo. Vou extrair toda a parte de Processos de `os.cpp` para deixar o código limpo e organizado. Além disso, removerei os `try/catch` conforme solicitado. Observe as explicações técnicas antes de aprovar.
+
+## Explicações Técnicas (O que está implementado, funciona e por quê)
+
+### 1. O que é o `disk_image`?
+Pense no `disk_image` (`std::vector<uint16_t>`) como um pendrive ou o HD do simulador. 
+Em vez de copiar todo o arquivo `.bin` para a Memória RAM de uma vez só quando você digita `load` (o que encheria a RAM rápido), nós simplesmente guardamos os bytes originais do arquivo dentro da estrutura do Processo (no `disk_image`).
+- **Funciona? SIM.** Isso é a base do **Demand Paging** (Paginação sob Demanda).
+- **Como funciona?** O SO liga, a memória RAM está VAZIA. Quando a CPU tenta ler a instrução 0, ela não acha e grita ("Page Fault!"). O SO pausa, pega apenas 1 página (16 palavras) do `disk_image`, copia pra RAM, e manda a CPU tentar de novo. Funciona perfeitamente.
+
+### 2. Por que remover os `try / catch`?
+Você pediu para remover os blocos `try/catch` no carregamento dos programas (`load_idle` e `load_program`).
+- **Simplificação:** O código vai ficar mais curto e direto.
+- **Consequência:** A função da biblioteca do professor (`Lib::load_from_disk_to_16bit_buffer`) lança um erro (`std::exception`) se você tentar carregar um arquivo que não existe. Sem o `try/catch`, se você digitar `load arquivo_falso.bin`, o simulador vai **fechar sozinho/crashar** imediatamente. Como esse é um trabalho acadêmico de SO, isso é totalmente aceitável se o professor não exigiu tratamento de erro bonitinho no terminal.
+
+### 3. O que Exatamente está Implementado e FUNCIONA?
+- **Boot e Idle:** O simulador inicia com Paging ligado, carrega `idle.bin` (sob demanda) e a CPU roda ele. **(Funciona!)**
+- **Execução de Programas:** O comando `load` carrega um arquivo, pausa o idle e roda o programa. **(Funciona!)**
+- **Comando Kill (Syscall 0):** Encerra o programa atual e volta para o idle suavemente. **(Funciona!)**
+- **Terminal e Comandos:** Digitação, backspace e a interrupção do teclado. **(Funciona!)**
+- **Print de String (Syscall 1):** Lê char por char traduzindo endereço virtual para físico e joga na tela. **(Funciona!)**
+- **Paginação:** Alocação de frames e tratamento de Falta de Página (Page Fault). **(Funciona!)**
+
+## Proposed Changes
+
+Para organizar melhor o código sem criar um milhão de arquivos, vamos dividir em 2 pilares:
+
+### Pilar 1: Processos (Novo Componente)
+#### [NEW] [process.h](file:///c:/Users/unimake01/Documents/trab-so/so-sim-cpp-exercicio/os/process.h)
+- Vai conter a declaração da `struct Process` e das variáveis globais externas (`extern Process* current_process;`, etc).
+- Declarações de `save_context`, `restore_context`, `load_idle`, `load_program`, `kill_current_process`, e o gerenciador de memória `alloc_frame`.
+
+#### [NEW] [process.cpp](file:///c:/Users/unimake01/Documents/trab-so/so-sim-cpp-exercicio/os/process.cpp)
+- Vai conter o "grosso" do código: a lógica de criação de processos, o array de frames (`free_frames`) e as funções de troca de contexto.
+- **Simplificação:** Aqui, removeremos os `try/catch` de `load_idle` e `load_program`, deixando apenas a leitura direta do `Lib::load_from_disk...`.
+
+### Pilar 2: O Núcleo do SO
+#### [MODIFY] [os.cpp](file:///c:/Users/unimake01/Documents/trab-so/so-sim-cpp-exercicio/os/os.cpp)
+- Ficará extremamente limpo.
+- Terá apenas as funções base da arquitetura: `boot`, `interrupt` (onde fica o switch case do terminal e do Page Fault), `syscall` (switch case de chamadas) e o `parse_command`.
+- Ele fará um `#include "process.h"` para poder acessar e criar os processos.
+
+#### [MODIFY] [Makefile](file:///c:/Users/unimake01/Documents/trab-so/so-sim-cpp-exercicio/Makefile)
+- Adicionar `os/process.o` às regras de compilação para que o novo arquivo seja compilado junto com o `os.cpp`.
